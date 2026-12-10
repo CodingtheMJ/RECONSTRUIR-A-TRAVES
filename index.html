@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconstruir a través</title>
+<meta name="claude:search" content="Versión web jugable de una aventura de texto de terror escrita en C#. El jugador despierta sin memoria en una casa, elige puertas, recoge cajas y pistas y llega a uno de dos finales. Se ve como una casa a oscuras con puertas dibujadas que cambian por habitación, texto de máquina de escribir y un maletín con lo recolectado. Similar a un juego de ficción interactiva o un librojuego.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: hushed, dread, intimate — a story read alone at night.
+   IDEA: the house itself — every room is a plate of doors under one flickering bulb; text arrives like the self-typing machine.
+   PICTURE: a full-width SVG room whose doors (madera, metal, cristal, espuma, retazos…) redraw as you move.
+   COLOUR and TYPE: near-black damp wall, bone ink, one accent per room (ochre, cold steel, surgical green…); Special Elite + Spectral.
+   LAYOUT: title, room plate, then story column with the maletín and house map beside it; stacks under 860px. */
+:root{color-scheme:dark;--bg:#0d0b0a;--ink:#e8e0d2;--dim:#a39a8c;--line:#2c2622;--card:#15120f;--acc:#b08a4a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Spectral,Georgia,serif;overflow-x:clip}
+.tw{font-family:"Special Elite","Courier New",monospace}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:28px max(5vw,16px) 14px;display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 24px;max-width:1300px;margin:auto}
+h1{font-family:"Special Elite",monospace;font-weight:400;font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0;text-wrap:balance;letter-spacing:.01em}
+header p{margin:6px 0 0;color:var(--dim);max-width:60ch}
+.restart{background:none;border:1px solid var(--line);border-radius:6px;padding:10px 16px;min-height:44px;color:var(--dim)}
+.restart:hover{color:var(--ink);border-color:var(--dim)}
+</style>
+<header>
+  <div>
+    <h1>Reconstruir a través</h1>
+    <p>Despiertas sin memoria en una casa que huele a polvo y humedad. Elige puertas, recoge las cajas y las pistas, y descubre quién eres.</p>
+  </div>
+  <button class="restart tw" id="restart" type="button">Volver a empezar</button>
+</header>
+
+<style>
+.plate{display:flex;flex-direction:column}
+.scene{position:relative;flex:1;min-height:clamp(240px,58vh,600px);border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.scene svg{position:absolute;inset:0;width:100%;height:100%}
+.roomname{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 2px 0;color:var(--dim);font-size:15px}
+.roomname b{color:var(--acc);font-weight:400;font-size:20px;transition:color .6s}
+.bulb{animation:flick 7s infinite}
+@keyframes flick{0%,100%{opacity:1}46%{opacity:1}47%{opacity:.35}48%{opacity:.95}50%{opacity:.5}51%{opacity:1}83%{opacity:1}84%{opacity:.6}85%{opacity:1}}
+</style>
+<main class="main">
+<section class="plate" aria-label="Habitación actual">
+  <div class="scene"><svg id="scene" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Puertas de la habitación actual"></svg></div>
+  <div class="roomname"><b class="tw" id="roomname">Antes de entrar</b><span id="roomhint">Usa el ratón, los números o Enter.</span></div>
+</section>
+
+<style>
+.main{max-width:1300px;margin:auto;padding:0 max(5vw,16px) 40px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px;align-items:stretch}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.scene{min-height:240px}}
+.story{background:var(--card);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column}
+.log{flex:1;min-height:clamp(300px,58vh,600px);max-height:72vh;overflow-y:auto;padding:22px clamp(16px,3vw,34px) 10px;scroll-behavior:smooth}
+.log p{white-space:pre-line;margin:0 0 16px;max-width:68ch;color:var(--dim);transition:color .4s;animation:in .5s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.log.out>*{opacity:0;transition:opacity .25s}
+.log p.now{color:var(--ink)}
+.log p.quote{font-style:italic}
+.log p.you{color:var(--acc);font-family:"Special Elite",monospace;font-size:15px;margin-left:1.2em}
+.log .div{display:flex;align-items:center;gap:12px;margin:22px 0 16px;color:var(--acc);font-family:"Special Elite",monospace;font-size:15px}
+.log .div::before,.log .div::after{content:"";flex:1;height:1px;background:var(--line)}
+.log .fin{font-family:"Special Elite",monospace;font-size:32px;text-align:center;color:#c0392b;max-width:none;margin:26px 0}
+.ctrl{border-top:1px solid var(--line);padding:14px clamp(16px,3vw,34px) 18px;display:flex;flex-wrap:wrap;gap:10px;min-height:78px;align-items:center}
+.opt{display:flex;align-items:center;gap:10px;text-align:left;background:#1d1915;border:1px solid #3a322b;border-radius:8px;padding:10px 14px;min-height:44px;transition:border-color .2s,background .2s}
+.opt:hover{border-color:var(--acc);background:#241f1a}
+.opt kbd{font-family:"Special Elite",monospace;font-size:13px;color:var(--bg);background:var(--acc);border-radius:4px;padding:1px 7px}
+.opt.btn{font-family:"Special Elite",monospace;background:none;border-style:dashed}
+.ctrl small{color:var(--dim);font-size:13px}
+.warn{max-width:60ch}
+.warn h2{font-family:"Special Elite",monospace;font-weight:400;font-size:22px;margin:0 0 8px;color:var(--ink)}
+</style>
+  <section class="story" aria-label="Historia">
+    <div class="log" id="log" aria-live="polite">
+      <div class="warn">
+        <h2>Antes de abrir los ojos</h2>
+        <p class="now">Esta es una historia de terror. Incluye maltrato infantil, violencia gráfica, desmembramiento y una mención al suicidio.</p>
+        <p class="now">Cada opción que eliges desaparece del menú, como en la versión de consola. Hay dos caminos y dos finales.</p>
+      </div>
+    </div>
+    <div class="ctrl" id="ctrl"><button class="opt btn" id="start" type="button">Abrir los ojos</button></div>
+  </section>
+
+<style>
+aside{grid-column:1/-1;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));align-items:start}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.box h3{font-family:"Special Elite",monospace;font-weight:400;font-size:18px;margin:0 0 10px}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slot{aspect-ratio:1;border:1px dashed #3a322b;border-radius:6px;display:grid;place-items:center}
+.slot svg{width:70%;height:70%;opacity:0;transform:translateY(-8px);transition:.5s}
+.slot.on svg{opacity:1;transform:none}
+.box ul{list-style:none;margin:0;padding:0;font-size:15px}
+.clues li{padding:7px 0;border-top:1px solid var(--line);color:var(--ink)}
+.clues li:first-child{border-top:0}
+.clues .empty,.ends .empty{color:var(--dim);font-style:italic}
+.map li{position:relative;padding:3px 0 3px 18px;color:#5b524a}
+.map li::before{content:"";position:absolute;left:3px;top:.75em;width:8px;height:8px;border-radius:50%;border:1px solid currentColor}
+.map li.seen{color:var(--ink)}.map li.seen::before{background:currentColor}
+.map li.cur{color:var(--acc)}.map li.cur::before{background:currentColor;box-shadow:0 0 10px currentColor}
+.map .l2{margin-left:16px}.map .l3{margin-left:32px}
+.ends li{padding:4px 0}
+</style>
+  <aside>
+    <div class="box"><h3>Maletín</h3><div class="slots" id="slots"></div><p style="margin:10px 0 0;color:var(--dim);font-size:14px" id="boxtxt">Ninguna caja todavía.</p></div>
+    <div class="box"><h3>Pistas</h3><ul class="clues" id="clues"></ul></div>
+    <div class="box"><h3>Mapa de la casa</h3><ul class="map" id="map"></ul></div>
+    <div class="box"><h3>Finales descubiertos</h3><ul class="ends" id="ends"></ul></div>
+  </aside>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding:22px max(5vw,16px) 34px;color:var(--dim);font-size:14px;text-align:center}
+footer a{color:var(--ink)}
+</style>
+<footer>Historia y código original de MJ González · Programación Orientada a Objetos C#, periodo 4, Productos Interactivos Digitales (Videojuegos), IUDC · <a href="https://github.com/CodingtheMJ/RECONSTRUIR-A-TRAVES">Repositorio en GitHub</a></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const log=$('log'),ctrl=$('ctrl'),svg=$('scene');
+
+/* ---------- ROOMS & DOORS ---------- */
+const ROOMS={
+  inicio:{n:'Antes de entrar',a:'#b08a4a',w:'#2a2119',d:['madera','metal','salida']},
+  principal:{n:'Sala principal',a:'#c19a55',w:'#2a2119',d:['madera','metal','salida']},
+  madera:{n:'Pasillo de la puerta de madera',a:'#b07a45',w:'#2b1d14',d:['infantil','elegante']},
+  infantil:{n:'Cuarto infantil',a:'#d7b04f',w:'#22262c',d:['infantil']},
+  elegante:{n:'Cuarto elegante',a:'#c75760',w:'#24131a',d:['elegante']},
+  funebre:{n:'Sala fúnebre',a:'#9c7fd6',w:'#17121f',d:['funebre']},
+  metal:{n:'Oficina tras la puerta de metal',a:'#a9b4ba',w:'#1b1f22',d:['cristal','espuma','retazos']},
+  cristal:{n:'Cuarto de cristal',a:'#8fd0d8',w:'#13212a',d:['cristal']},
+  espuma:{n:'Cuarto insonorizado',a:'#e2e2e2',w:'#0b0b0b',d:['espuma']},
+  quirurgica:{n:'Sala quirúrgica',a:'#63c2a6',w:'#0f201b',d:['retazos']},
+  fin:{n:'Fin',a:'#c0392b',w:'#0a0707',d:['salida']}
+};
+const DLABEL={madera:'Madera',metal:'Metal',salida:'Salida',infantil:'Infantil',elegante:'Elegante',cristal:'Cristal',espuma:'Espuma',retazos:'Retazos',funebre:'Capilla'};
+
+function door(k,cx,by,h){
+  let w=h*.46;if(k==='infantil')h*=.74,w=h*.5;if(k==='elegante')w=h*.56;if(k==='funebre')w=h*.6;
+  const x=cx-w/2,y=by-h,f=`<rect x="${x-10}" y="${y-10}" width="${w+20}" height="${h+10}" fill="#0a0807"/><rect x="${x-10}" y="${y-10}" width="${w+20}" height="${h+10}" fill="none" stroke="#ffffff14"/>`;
+  const knob=(c='#c9a35a')=>`<circle cx="${x+w*.82}" cy="${y+h*.55}" r="${w*.045}" fill="${c}"/>`;
+  let p='';
+  if(k==='madera'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#5b3b23"/>`;for(let i=1;i<4;i++)p+=`<line x1="${x+w*i/4}" y1="${y}" x2="${x+w*i/4}" y2="${by}" stroke="#3d2716" stroke-width="2"/>`;
+    for(let i=0;i<7;i++)p+=`<line x1="${x+w*(.6+i*.04)}" y1="${y+h*(.47+i%3*.03)}" x2="${x+w*(.68+i*.04)}" y2="${y+h*(.6+i%2*.04)}" stroke="#d9b48a" stroke-width="1.4" opacity=".7"/>`;p+=knob()}
+  else if(k==='metal'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#gMetal)"/><rect x="${x+w*.28}" y="${y+h*.14}" width="${w*.44}" height="${h*.18}" fill="#d8e2e4" opacity=".35" stroke="#2b3033" stroke-width="3"/>`;
+    for(const yy of[.05,.95])for(let i=0;i<5;i++)p+=`<circle cx="${x+w*(.1+i*.2)}" cy="${y+h*yy}" r="2.4" fill="#3a4044"/>`;p+=knob('#2f3437')}
+  else if(k==='salida'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#2b2421"/><rect x="${x+w*.15}" y="${y-34}" width="${w*.7}" height="20" rx="3" fill="#4a1512"/><text x="${cx}" y="${y-19}" text-anchor="middle" font-family="Special Elite,monospace" font-size="${Math.min(13*FS/17,w*.12)}" fill="#ff8a7a">SALIDA</text>
+    <line x1="${x}" y1="${y+h*.35}" x2="${x+w}" y2="${y+h*.5}" stroke="#6a4a30" stroke-width="9"/><line x1="${x}" y1="${y+h*.6}" x2="${x+w}" y2="${y+h*.45}" stroke="#5c3f28" stroke-width="9"/>`+knob('#77654a')}
+  else if(k==='infantil'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#6f8796"/>`;const cs=['#e0533f','#f1c84a','#59b26b','#4c7fd1','#d46bb0'];
+    cs.forEach((c,i)=>{let d=`M${x+w*.1} ${y+h*(.2+i*.15)}`;for(let j=1;j<8;j++)d+=` L${x+w*(.1+j*.11)} ${y+h*(.2+i*.15)+(j%2?-9:9)}`;p+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" opacity=".85"/>`});p+=knob('#e6d36a')}
+  else if(k==='elegante'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#4a1d24"/>`;const cs=['#d4a84b','#2f8f86','#8c2a3a','#e7d3a1'];
+    for(let r=0;r<4;r++)for(let c=0;c<4;c++)p+=`<rect x="${x+w*.12+c*w*.19}" y="${y+h*.08+r*h*.1}" width="${w*.17}" height="${h*.09}" fill="${cs[(r+c)%4]}" opacity=".8"/>`;
+    p+=`<rect x="${x+w*.1}" y="${y+h*.56}" width="${w*.8}" height="${h*.38}" fill="none" stroke="#d4a84b" stroke-width="2" opacity=".6"/>`+knob('#e0b860')}
+  else if(k==='cristal'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#bcd9de" opacity=".5"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#e8f6f8" stroke-width="3" opacity=".6"/>`;
+    for(let i=0;i<4;i++)p+=`<line x1="${x+w*(.15+i*.2)}" y1="${y+h*.1}" x2="${x+w*(.05+i*.2)}" y2="${y+h*.4}" stroke="#fff" stroke-width="2" opacity=".35"/>`;p+=knob('#e8f6f8')}
+  else if(k==='espuma'){p=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#pFoam)"/>`+knob('#555')}
+  else if(k==='retazos'){const cs=['#5fa99c','#8fd1c4','#e9ece8','#3f7f78','#b8d8d2','#7cc0b3'];let i=0;
+    for(let r=0;r<6;r++)for(let c=0;c<3;c++)p+=`<rect x="${x+c*w/3}" y="${y+r*h/6}" width="${w/3}" height="${h/6}" fill="${cs[(i++*7)%6]}"/>`;
+    p+=`<rect x="${x+2}" y="${y+2}" width="${w-4}" height="${h-4}" fill="none" stroke="#24423e" stroke-width="2" stroke-dasharray="6 5"/><line x1="${x+w*.2}" y1="${y+h*.35}" x2="${x+w*.55}" y2="${y+h*.28}" stroke="#ccc" stroke-width="3"/><circle cx="${x+w*.18}" cy="${y+h*.355}" r="4" fill="#9ad"/>`}
+  else if(k==='funebre'){const r=w/2;p=`<path d="M${x} ${by} V${y+r} A${r} ${r} 0 0 1 ${x+w} ${y+r} V${by}Z" fill="#1a1222"/>`;const cs=['#7a3cc4','#c43c5a','#3c6ac4','#d4a84b','#3cb39a'];
+    for(let i=0;i<5;i++){const a1=Math.PI+i*Math.PI/5,a2=a1+Math.PI/5;p+=`<path d="M${cx} ${y+r} L${cx+r*.92*Math.cos(a1)} ${y+r+r*.92*Math.sin(a1)} A${r*.92} ${r*.92} 0 0 1 ${cx+r*.92*Math.cos(a2)} ${y+r+r*.92*Math.sin(a2)}Z" fill="${cs[i]}" opacity=".75" stroke="#0a0710" stroke-width="3"/>`}
+    p+=`<line x1="${cx}" y1="${y+r}" x2="${cx}" y2="${by}" stroke="#0a0710" stroke-width="4"/>`}
+  const vis=S.doors.has(k)?' opacity=".42"':'';
+  return `<g${vis}>${f}${p}<ellipse cx="${cx}" cy="${by+6}" rx="${w*.7}" ry="7" fill="#000" opacity=".55"/><text x="${cx}" y="${by+12+FS*1.3}" text-anchor="middle" font-family="Special Elite,monospace" font-size="${FS}" fill="#e8e0d2" opacity=".75">${DLABEL[k]}${S.doors.has(k)?' ·':''}</text></g>`;
+}
+function draw(){
+  const R=ROOMS[S.room],n=R.d.length,bx=svg.getBoundingClientRect();
+  const VH=bx.width?Math.max(380,Math.round(1000*bx.height/bx.width)):380,by=VH-80;
+  const h=Math.min(by-90,n>2?400:n>1?500:560),fs=Math.max(17,14*1000/(bx.width||1000));FS=fs;
+  svg.setAttribute('viewBox',`0 0 1000 ${VH}`);
+  document.documentElement.style.setProperty('--acc',R.a);
+  $('roomname').textContent=R.n;
+  let doors='';R.d.forEach((k,i)=>{doors+=door(k,500+(i-(n-1)/2)*(n>2?Math.max(250,h*.8):Math.max(300,h*.9)),by,h)});
+  svg.innerHTML=`<defs>
+  <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${R.w}"/><stop offset="1" stop-color="#050404"/></linearGradient>
+  <linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1512"/><stop offset="1" stop-color="#050403"/></linearGradient>
+  <linearGradient id="gMetal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5d6367"/><stop offset=".5" stop-color="#8b9297"/><stop offset="1" stop-color="#4c5155"/></linearGradient>
+  <radialGradient id="gLight" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="${R.a}" stop-opacity=".55"/><stop offset=".5" stop-color="${R.a}" stop-opacity=".12"/><stop offset="1" stop-color="${R.a}" stop-opacity="0"/></radialGradient>
+  <radialGradient id="gVig" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>
+  <pattern id="pFoam" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#111"/><path d="M0 16 L8 2 L16 16Z" fill="#232323"/><path d="M8 2 L16 16 L8 16Z" fill="#0a0a0a"/></pattern>
+  <pattern id="pPaper" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M30 0 V60" stroke="#ffffff08" stroke-width="14"/></pattern>
+  </defs>
+  <rect width="1000" height="${by}" fill="url(#gWall)"/><rect width="1000" height="${by}" fill="url(#pPaper)"/>
+  <rect y="${by}" width="1000" height="80" fill="url(#gFloor)"/><line x1="0" y1="${by}" x2="1000" y2="${by}" stroke="#000" stroke-width="3"/>
+  <g class="bulb"><rect width="1000" height="${VH}" fill="url(#gLight)"/><line x1="500" y1="0" x2="500" y2="38" stroke="#111" stroke-width="2"/><circle cx="500" cy="46" r="9" fill="${R.a}"/><circle cx="500" cy="46" r="26" fill="${R.a}" opacity=".18"/></g>
+  ${doors}<rect width="1000" height="${VH}" fill="url(#gVig)"/>`;
+  renderSide();
+}
+
+/* ---------- STATE & SIDE PANEL ---------- */
+const PATH=[['principal',1,'Sala principal'],['madera',2,'Pasillo de madera'],['infantil',3,'Cuarto infantil'],['elegante',3,'Cuarto elegante'],['funebre',3,'Sala fúnebre'],['metal',2,'Oficina de metal'],['cristal',3,'Cuarto de cristal'],['espuma',3,'Cuarto insonorizado'],['quirurgica',3,'Sala quirúrgica']];
+const ENDS=[['funebre','Final I · La capilla'],['quirurgica','Final II · La camilla']];
+let S,FS=17,found=[];
+try{found=JSON.parse(localStorage.getItem('rat-finales')||'[]')}catch(e){}
+function reset(){S={room:'inicio',boxes:0,clues:[],seen:new Set(),doors:new Set()}}
+const boxSvg='<svg viewBox="0 0 40 40"><path d="M4 13 L20 6 L36 13 L20 20Z" fill="#a8835a"/><path d="M4 13 V30 L20 37 V20Z" fill="#7b5c3c"/><path d="M36 13 V30 L20 37 V20Z" fill="#5e452c"/><path d="M12 9.5 L28 16.5" stroke="#d8c39a" stroke-width="2"/></svg>';
+function renderSide(){
+  $('slots').innerHTML=[0,1,2].map(i=>`<div class="slot${i<S.boxes?' on':''}">${boxSvg}</div>`).join('');
+  $('boxtxt').textContent=S.boxes?`${S.boxes} de 3 cajas: frías, selladas, cada vez más pesadas.`:'Ninguna caja todavía.';
+  $('clues').innerHTML=S.clues.length?S.clues.map(c=>`<li>${c}</li>`).join(''):'<li class="empty">Aún no sabes nada.</li>';
+  $('map').innerHTML=PATH.map(([k,l,name])=>`<li class="l${l}${k===S.room?' cur':S.seen.has(k)?' seen':''}">${S.seen.has(k)||k===S.room?name:'· · ·'}</li>`).join('');
+  $('ends').innerHTML=ENDS.map(([k,n])=>found.includes(k)?`<li>${n}</li>`:'<li class="empty">Sin descubrir</li>').join('');
+}
+const caja=()=>{S.boxes=Math.min(3,S.boxes+1);renderSide()};
+const pista=c=>{if(!S.clues.includes(c))S.clues.push(c);renderSide()};
+
+/* ---------- CONSOLE ENGINE (port of Juego.Texto / Boton / Menu) ---------- */
+let clearNext=false,gen=0,skip=null,onKey=null,primerBoton=true;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+class Abort extends Error{}
+const live=g=>{if(g!==gen)throw new Abort()};
+function add(cls,txt){log.querySelectorAll('p.now').forEach(p=>p.classList.remove('now'));const p=document.createElement('p');p.className=cls;p.textContent=txt;log.appendChild(p);log.scrollTop=log.scrollHeight;return p}
+function wipe(){clearNext=false;log.innerHTML='';log.scrollTop=0}
+async function Texto(t){const g=gen;if(clearNext)wipe();const p=add('now'+(/^“/.test(t)?' quote':''),'');
+  await new Promise(res=>{let i=0;skip=()=>{i=t.length};const step=()=>{if(g!==gen)return res();i=reduce?t.length:Math.min(t.length,i+2);p.textContent=t.slice(0,i);log.scrollTop=log.scrollHeight;if(i<t.length)setTimeout(step,14);else{skip=null;res()}};step()});live(g)}
+function Divisor(room){if(clearNext)wipe();if(room){S.room=room;S.seen.add(room);draw()}const d=document.createElement('div');d.className='div';d.textContent=ROOMS[S.room].n;log.appendChild(d)}
+function ask(items){const g=gen;return new Promise((res,rej)=>{ctrl.innerHTML='';
+  items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className='opt'+(it.btn?' btn':'');b.innerHTML=it.btn?'':`<kbd>${i+1}</kbd>`;b.append(it.label);b.onclick=()=>pick(i);ctrl.appendChild(b)});
+  if(items[0].hint){const s=document.createElement('small');s.textContent='presiona Enter';ctrl.appendChild(s)}
+  const pick=i=>{if(g!==gen)return;onKey=null;ctrl.innerHTML='';if(items[0].btn)clearNext=true;else wipe();res(i)};
+  onKey=e=>{if(items.length===1&&(e.key==='Enter'||e.key===' '))return pick(0),true;if(e.key==='Enter')return true;const n=+e.key;if(n>=1&&n<=items.length)return pick(n-1),true};
+  if(items.length===1)ctrl.querySelector('button').focus({preventScroll:true})}).then(v=>{live(g);return v})}
+async function Boton(t){const hint=primerBoton;primerBoton=false;await ask([{label:t,btn:true,hint}])}
+async function Menu(op){const i=await ask(op.map(label=>({label})));const e=op[i];op.splice(i,1);add('you','› '+e);return e}
+async function LeerPaginas(p,b){for(let i=0;i<p.length;i++){await Texto(p[i]);await Boton(b[i])}}
+async function Fin(room){if(!found.includes(room)){found.push(room);try{localStorage.setItem('rat-finales',JSON.stringify(found))}catch(e){}}
+  S.room='fin';draw();add('fin','FIN');await Boton('Volver a empezar');start()}
+document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('a'))return;if(skip&&(e.key==='Enter'||e.key===' ')){e.preventDefault();skip();return}if(onKey&&onKey(e))e.preventDefault()});
+log.addEventListener('click',()=>skip&&skip());
+
+/* ---------- THE STORY (Program.cs + Puertametal.cs) ---------- */
+async function SalaPrincipal(){
+  Divisor('principal');
+  await Texto("Abres los ojos. No recuerdas cómo llegaste aquí.\nEstás en la mitad de una sala de una casa que huele a polvo y humedad.");
+  await Boton("Mirar alrededor");
+  await Texto("Hay sofás viejos, mesas con moho,\nlibros sucios con relicarios y fotografías encima,\ny una vajilla sucia que apesta a podredumbre.");
+  await Boton("Continuar");
+  await Texto("Frente a ti se resaltan 2 puertas:\nLa primera es de madera y tiene rasguños alrededor del picaporte.\nLa segunda, una puerta metálica con una pequeña ventana de vidrio esmerilado.\n\nDetrás, hay una puerta que indica que es la salida.");
+  const op=["Mirar fotos","Intentar salir"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Mirar fotos"){await Texto("Ves rostros que te hacen sentir familiar, y particularmente uno se parece al tuyo.\nTodas las fotos tienen fecha del mismo año, pero no hay nombres.\nEscalofríos recorren tu cuerpo.\n“¿Quién soy y qué vine a buscar?” te preguntas.");pista('Fotografías sin nombres, todas del mismo año');await Boton("Volver atrás");op.push("Abrir la puerta de madera","Abrir la puerta de metal")}
+    else if(e==="Intentar salir"){await Texto("Esa puerta de salida es tu oportunidad, con desespero por irte te abalanzas ante ella.\nEstá bloqueada, no puedes salir.");S.doors.add('salida');draw();await Boton("Volver atrás")}
+    else if(e==="Abrir la puerta de madera"){S.doors.add('madera');return PuertaMadera()}
+    else if(e==="Abrir la puerta de metal"){S.doors.add('metal');return PuertaMetal()}}
+}
+async function PuertaMadera(){
+  Divisor('madera');
+  await Texto("La puerta cruje al abrirse.\nDel otro lado, un pasillo corto con papel tapiz descascarado.\nEn el suelo, ves unos objetos");
+  const op=["Inspeccionar caja","Inspeccionar identificaciones"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Inspeccionar caja"){await Texto("La caja es ligeramente pesada.\nEs de cartón y está sellada pero la sientes un poco fría al tomarla.\nUna nota encima dice: “Si quieres salir, no puedes dejar ninguna pista atrás”.");caja();await Boton("Continuar")}
+    else{await Texto("La tarjeta de identificación está pelada en muchos datos, solo se distingue el nombre “Denis Welsch” y la persona de la foto es la misma mujer de las fotos de antes.\nHay otra tarjeta, una licencia de conducir. Te distingues a ti mismo en la foto, es tu tarjeta y tu nombre es Patrick Welsch.");pista('Identificación de Denis y tu licencia: eres Patrick');await Boton("Continuar")}}
+  const pu=["Abrir puerta infantil","Abrir puerta elegante"];
+  await Texto("Al fondo de la habitación hay dos nuevas puertas:\nUna es pequeña, pero no te costará trabajo entrar. Tiene rayones de colores y dibujos de niño.\nLa otra es amplia y llena de mosaicos y vidrios elegantes.");
+  while(pu.length){const e=await Menu(pu);
+    if(e==="Abrir puerta infantil")await PuertaInfantil();else await PuertaElegante();
+    if(pu.length){Divisor('madera');await Texto("Has vuelto a la habitación anterior. No olvides tus pistas.")}}
+  await SalaFunebre();
+}
+async function PuertaInfantil(){
+  S.doors.add('infantil');Divisor('infantil');
+  await Texto("Es un cuarto pequeño.\nPapel tapiz con dibujos de animales, descolorido por el tiempo.\nUna cama individual, deshecha.\nSobre la mesa de noche, otra caja y un diario de tapa azul con un cierre roto.");
+  const op=["Inspeccionar caja","Leer diario"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Inspeccionar caja"){await Texto("La caja es similar a la anterior, pesa un poco más.\nAgarras un maletín cercano a la mesa de noche para cargar las cajas.");caja();await Boton("Continuar")}
+    else{pista('Diario de tapa azul de tu madre');await LeerPaginas([
+      "“Primer día de escuela de mi pequeñín.\nA veces siento que me pierdo en mí misma y cuando vuelvo a la realidad, él ya ha crecido por completo”",
+      "“Olª mamita t dejé un abraso en este cuadernito pªra q nunca t sientªs solA”",
+      "“Mi Patrick ya casi se gradúa, aunque esté grande siempre lo veré con mis ojos de mamá,\nviendo al niño que le gustaba rayar las puertas para que tuvieran más color.\nOjalá no tuviera que irme…”",
+      "“Hay personas curiosas en mi nuevo trabajo, queda muy lejos de casa así que Patrick se queda solo.\nPero está bien. Tengo que pagar sus estudios para que se convierta en el piloto que quiere ser”",
+      "“Dicen que la zona se ha vuelto peligrosa.\nHay asesinatos nuevos cada noche. Aún me siento intranquila y observada,\nsobretodo por ese hombre de la esquina de la oficina que nunca habla.\nYa solo quiero descansar y volver a casa, dejar de escribir tantas cosas y hablar con Patrick de su vida.\nExtraño a mi niño”."
+    ],["Siguiente página","Siguiente página","Siguiente página","Última página","Cerrar diario"])}}
+  await Menu(["Buscar una salida"]);
+  await Texto("Solo hay una escotilla.\nTe paras en la cama pequeña y sales por el techo de la habitación");
+  await Boton("Continuar");
+}
+async function PuertaElegante(){
+  S.doors.add('elegante');Divisor('elegante');
+  await Texto("Un cuarto decorado con un gusto casi impecable.\nCortinas pesadas, un tocador con espejo ovalado.\nSobre el tocador, un tarro de pastillas y una prescripción médica.");
+  const op=["Inspeccionar pastillas","Empacar caja nueva"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Inspeccionar pastillas"){await Texto("Son pastillas para la amnesia. Tienen tu nombre escrito en él y la letra de tu madre con un recordatorio para darte la medicina en las comidas.\n“Supongo que por eso no recordaba nada…” reflexionas.");pista('Pastillas para la amnesia con tu nombre');await Boton("Continuar")}
+    else{await Texto("Empacas la caja nueva, casi mismo tamaño y peso que la anterior.");caja();await Boton("Continuar")}}
+  await Menu(["Buscar una salida"]);
+  await Texto("Debajo de un tapiz, hay un hueco con escaleras hacia abajo. Al ver que no hay más salida, decides bajar por ahí.");
+  await Boton("Continuar");
+}
+async function SalaFunebre(){
+  Divisor('funebre');
+  await Texto("Un ambiente de funebria recorre el ambiente,\nun palco al fondo junto a una mesa con relicarios y un gran arte en vidrio al fondo.\nEs una pequeña iglesia, completamente sola. En la mitad, un ataúd vacío, con una nota.");
+  await Boton("Continuar");
+  await Texto("“Abre las cajas.\nToma las piezas recolectadas y reconstruye el contenido de las cajas”");
+  const op=["Abrir las cajas","Intentar salir","Volver por el camino"];let armado=false;
+  while(!armado){const e=await Menu(op);
+    if(e==="Abrir las cajas"){await Texto("“Son piezas humanas…\nEs mi madre… O lo que queda de ella… ¿¡Mamá, qué te hicieron!?”\nGritas mientras caen las lágrimas de espanto de tu rostro y contienes las ganas de vomitar.");await Boton("Continuar");op.push("Armar el cuerpo de tu madre muerta")}
+    else if(e==="Armar el cuerpo de tu madre muerta"){await Texto("Atas paso a paso todo; la cabeza y cuello al torso,\nlos brazos a los hombros,\nlas piernas a la cadera\ny el resto del cuerpo poco a poco.\nLa última pieza es la mano derecha, y mientras sigues limpiando tus lágrimas…\nVes que algo oculta el puño de tu madre.");armado=true}
+    else{await Texto("No podrás dejar este lugar hasta reconstruir el contenido de las cajas.");await Boton("Continuar")}}
+  await Menu(["Leer nota"]);
+  await Texto("“Hijo, espero puedas leer esto.\nHe sido secuestrada, me han torturado no sé por cuánto tiempo y no lo entiendo.\nNo entiendo qué pude haber hecho distinto para que esto no sucediera.\nEncontré esto en el cuarto en el que me tienen para poder hacerte llegar mis palabras;\nhijo, fuiste mi luz y mi razón de seguir,\ny espero te conviertas en el piloto que luchaste por ser, quizás nos encontremos en los cielos.\nAspiro llegar allá para verte.\nTe amo, mi niño”.");
+  pista('La última nota de tu madre');await Boton("Continuar");
+  await Texto("Quedas postrado en el piso, llorando y sosteniendo la mano de tu madre y su nota final.\nMiras perplejo tus alrededores y ves que entre las herramientas, hay también un arma de fuego.\nSe abre una puerta crujiendo cerca de ti.");
+  await Menu(["Salir","Suicidarte"]);
+  await Fin('funebre');
+}
+async function PuertaMetal(){
+  Divisor('metal');
+  await Texto("Un ambiente de oficina domina el cuarto, lleno de archivadores, mesas metálicas y una unidad de colores apagados en blanco, negro y gris. Una máquina de escribir, redacta por sí sola de manera mecánica, se escucha el timbre del cilindro al acabar una frase y el resorte que se devuelve sin que nadie lo toque. Junto a la máquina, un gran aviso en rojo y una caja en la silla de oficina.");
+  const op=["Inspeccionar aviso","Recoger caja","Inspeccionar contenido escrito de la máquina"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Inspeccionar aviso"){await Texto("“Si quieres salir, no puedes dejar ninguna pista atrás”.");pista('Aviso rojo: no dejes ninguna pista atrás');await Boton("Continuar")}
+    else if(e==="Recoger caja"){await Texto("La caja es ligeramente pesada. Es de cartón y está sellada pero la sientes un poco fría al tomarla.");caja();await Boton("Continuar")}
+    else{await Texto("Es un certificado de nacimiento que tiene resaltado el nombre del recién nacido “Patrick Welsh”\ny de su madre “Denis Welsh”. Los datos del padre están vacíos.");pista('Certificado de nacimiento de Patrick Welsh');await Boton("Continuar")}}
+  const pu=["Abrir puerta de cristal","Abrir puerta de espuma"];
+  await Texto("Al fondo del cuarto, otras dos nuevas puertas.\nUna es de cristal esmerilado, y la otra de espuma negra con pequeños triángulos sobresalientes hacia ti.");
+  while(pu.length){const e=await Menu(pu);
+    if(e==="Abrir puerta de cristal")await PuertaCristal();else await PuertaInsonorizada();
+    Divisor('metal');await Texto("Has vuelto a la habitación anterior.")}
+  await Menu(["Abrir puerta de retazos"]);
+  S.doors.add('retazos');await SalaQuirurgica();
+}
+async function PuertaCristal(){
+  S.doors.add('cristal');Divisor('cristal');
+  await Texto("El cuarto es del mismo material de la puerta por la que acabas de pasar.\nLas paredes son vitrinas incrustadas. En cada vitrina hay objetos de tu vida con etiquetas que tienen la letra de tu madre. Solo una de las vitrinas tiene una luz distintiva, que señala la caja que debes tomar.");
+  const op=["Acercarse a las vitrinas","Tomar caja de la vitrina"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Acercarse a las vitrinas"){pista('Vitrinas con tu infancia, etiquetadas por tu madre');await LeerPaginas([
+      "Un chupete mordido. La etiqueta dice\n“1 año. Mordeduras, como las que hace cada vez que tiene hambre. Es violento, un niño violento”.",
+      "Unas llaves de juguete, etiquetadas como\n“3 años. ¿Planea encerrarme?”",
+      "Un dibujo de niño pequeño con una mujer y un niño a su lado.\n“5 años. ¿Quiénes son esas personas?”",
+      "Una bolsa de crayones, pinturas y lápices de color rojo.\n“7 años. Armas. Reunidas como el color de mi sangre.”"
+    ],["Ver siguiente objeto","Ver siguiente objeto","Ver siguiente objeto","Continuar"])}
+    else{await Texto("Ya no te sorprende el peso, el olor y el frío de la caja.\nSientes una presión en tu pecho y observas la única puerta que queda llena de retazos; telas aguamarinas, guantes de nitrilo y plásticos con jeringas.");caja();await Boton("Continuar")}}
+}
+async function PuertaInsonorizada(){
+  S.doors.add('espuma');Divisor('espuma');
+  await Texto("El ruido que se ocasiona constantemente en tus oídos por la presión, se esfuma de repente al entrar a la habitación.\nUna única luz cenital alumbra la siguiente caja; encima tiene una grabadora con audios listos para escuchar.");
+  const op=["Escuchar grabación 1","Tomar caja"];
+  while(op.length){const e=await Menu(op);
+    if(e==="Escuchar grabación 1"){pista('Grabaciones del caso 778911');await LeerPaginas([
+      "“1… 2… 3… ¿Sonido? Sonido…\nEste es el caso 778911. Paciente: Denis Welsh. Edad: 40 años. Soltera, madre de hijo único; “Pat” como le dice la paciente.\nPrimera sesión: La paciente llega sola con claras marcas de estrés y rasguños por el cuerpo.\nRefiere que las marcas las ocasiona su hijo, Patrick Welsh, afirma que el joven le quema la piel con cigarrillos, la encierra en su cuarto y esconde la comida para que no pueda comer.\nLa paciente comenta que “Desde que nació… Él nació queriendo lastimarme” mientras llora.\nNota aparte: No pude evitar notar que sus declaraciones son como si estuviera leyendo y recitando un texto pre-escrito, y deja de llorar con facilidad, como si fingiera las lágrimas.\nFin de la primera sesión”.",
+      "“Caso 778911.\nNota extra: Recibí registros médicos de Patrick.\nHospitalizado a los 3 y 6 años por desnutrición. A los 8 años, fractura de muñeca con señales de forcejeo. A los 11, quemaduras en la espalda.\nSin seguimiento médico porque su tutora legal no autorizó los procedimientos y ordenó que se le diera de alta al niño.\nFin de la nota.”",
+      "“Caso 778911-B.\nPatrick Welsh, relacionado con el caso 778911, vino el día de hoy.\nMe contó del armario debajo de la escalera, de cómo su madre cree que al encerrarlo allí logra “protegerse de Pat”.\nPatrick trajo consigo notas de su madre en las que se refiere a él; “es un monstruo, nació para destruirme, tengo que castigarlo antes de que él lo haga conmigo”.\nTambién una foto perturbadora; Patrick bebé junto a un charco de sangre que salía de ciertas heridas de Denis, para tener pruebas del maltrato de su hijo ella se autoinflige daño.\nAl irse Patrick, me di cuenta que Denis no miente del todo. El problema es que en la mente de Denis, cada vez que le hace daño a Patrick, siente que ella es la víctima.\nFin de la nota.”",
+      "“Caso 778911.\nInforme final y diagnóstico.\nDenis Welsh no volvió a consulta, tampoco contesta su teléfono.\nEn nuestra última sesión, Denis me dijo que si Pat intentaba desarmarla, ella se escondería donde él nunca pudiera buscar. Pensé que era una metáfora.\nLa policía encontró en la casa a Patrick, encerrado debajo del armario. No recuerda nada, no sabe quién es ella, ni quién es él.\n\nNo sé si alguien va a escuchar esto.\nSi eres tú, Pat: no la busques. Hay cosas que están mejor desarmadas.\n\nFin de la grabación.”"
+    ],["Escuchar grabación 2","Escuchar grabación 3","Escuchar grabación 4","Continuar"])}
+    else{await Texto("Tomas una siguiente caja, la sensación es la misma que las anteriores.\nSolo queda una puerta frente a ti, es una puerta de retazos; telas aguamarinas, guantes de nitrilo y plásticos con jeringas.");caja();await Boton("Continuar")}}
+}
+async function SalaQuirurgica(){
+  Divisor('quirurgica');
+  await Texto("Al abrir la puerta, un olor antiséptico abunda en el lugar.\nLa luz titila sobre las paredes verdes mezcladas con blanco.\nHay elementos de hospital en varios puntos de la habitación; frente a ti, una camilla con delimitaciones en marcador. Calzan perfecto con las dimensiones de las cajas que has recogido. Y una nota en la cabecera.");
+  await Boton("Continuar");
+  await Texto("“Abre las cajas. Toma las piezas recolectadas y reconstruye el contenido de las cajas”");
+  const op=["Abrir las cajas","Intentar salir","Volver por el camino"];let armado=false;
+  while(!armado){const e=await Menu(op);
+    if(e==="Abrir las cajas"){await Texto("“Son piezas humanas…\nEs mi madre… Así que aquí estabas”");await Boton("Continuar");op.push("Armar el cuerpo de tu madre muerta")}
+    else if(e==="Armar el cuerpo de tu madre muerta"){await Texto("Con herramientas de suturar, hilas cada pedazo del cuerpo, empezando desde los pies uniéndolos a sus piernas y siguiendo por la cadera, los brazos, manos y cuello, dejando la cabeza de últimas. Progresivamente, ves marcas en el torso de tu madre que dicen un mensaje, limpias el cuerpo con desespero.");armado=true}
+    else{await Texto("No podrás dejar este lugar hasta reconstruir el contenido de las cajas.");await Boton("Continuar")}}
+  await Menu(["Leer marcas"]);
+  await Texto("“Desahoga tu dolor en este cuerpo vacío”.");
+  await Boton("Continuar");
+  await Texto("Con toda la rabia del abuso que sufriste por años a manos de tu madre, decides hacer caso y desahogarte por completo.\nDespedazas su cuerpo con llanto de rabia, quemas sus manos como ella hacía contigo; estás desenfrenado de ira. Cubierto en sangre, tomas la cabeza y quedas frente a frente con el rostro de tu trauma.");
+  await Boton("Gritar al cadáver");
+  await Texto("“¿Por qué tenías que hacerme tanto daño? ¡¿Por qué aún muerta me sigues dando tantos dolores de cabeza, debo seguir persiguiéndote a ti y a tu cariño?! ¡NUNCA TE NECESITÉ, TU MUERTE ES AHORA MI ALIVIO!”");
+  await Boton("Continuar");
+  await Texto("“Adiós, madre”");
+  await Menu(["Salir"]);
+  await Fin('quirurgica');
+}
+
+/* ---------- START / RESTART ---------- */
+function start(){gen++;clearNext=false;skip=null;onKey=null;primerBoton=true;reset();log.innerHTML='';ctrl.innerHTML='';
+  SalaPrincipal().catch(e=>{if(!(e instanceof Abort))console.error(e)})}
+reset();draw();
+const ro=new ResizeObserver(()=>draw());ro.observe(svg);
+$('start').onclick=start;
+$('restart').onclick=start;
+}
+</script>
+</body>
+</html>
